@@ -17,7 +17,8 @@ Photos (`*.jpg`, `*.heic`, ...) are kept out of git, only the README files are t
 Remove the photo lines from `.gitignore` if you want the photos in the repo.
 
 ## Fill in `arena.json`
-- `inner_x_mm`: inner distance from the wall with stickers **0-5** to the opposite wall.
+- Sticker sets: small arena IDs **0-23** (`aruco_stickers_4x4_50.pdf`), large arena IDs **24-47** (`aruco_stickers_4x4_50_ids24-47.pdf`).
+- `inner_x_mm`: inner distance from the wall with the arena's first 6 IDs (**0-5** small, **24-29** large) to the opposite wall.
 - `inner_y_mm`: inner distance between the other two walls.
   Going counter-clockwise seen from above, the wall after the 0-5 wall is `y = 0`.
 - `wall_height_mm`, `sticker_center_height_mm` (table surface to the centre of the black square).

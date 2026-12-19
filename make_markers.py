@@ -43,12 +43,17 @@ def font(size_mm):
 # 1. Positioning stickers: DICT_4X4_50, 80 mm marker on a 100 mm sticker
 # --------------------------------------------------------------------------
 STICKER_DICT_NAME = "DICT_4X4_50"
-STICKER_IDS = list(range(0, 24))      # 24 stickers = 6 A4 pages
+STICKER_IDS = list(range(0, 24))      # small arena: 24 stickers = 6 A4 pages
+# one sticker set per arena, so the robot can tell the arenas apart by ID
+STICKER_SETS = [
+    ("small arena 240 x 200", list(range(0, 24)), "aruco_stickers_4x4_50.pdf"),
+    ("large arena 240 x 360", list(range(24, 48)), "aruco_stickers_4x4_50_ids24-47.pdf"),
+]
 STICKER_MM = 100.0
 MARKER_MM = 80.0
 
 
-def make_stickers():
+def make_stickers(arena, ids, filename):
     d = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, STICKER_DICT_NAME))
     page_w, page_h = px(210), px(297)
     cols, rows = 2, 2
@@ -56,13 +61,13 @@ def make_stickers():
     y0 = px(30)
     f_id, f_small = font(4.0), font(2.6)
     pages = []
-    for start in range(0, len(STICKER_IDS), cols * rows):
+    for start in range(0, len(ids), cols * rows):
         page = Image.new("L", (page_w, page_h), 255)
         dr = ImageDraw.Draw(page)
-        dr.text((px(15), px(12)), "ZumoPi V02 - ArUco positioning stickers "
+        dr.text((px(15), px(12)), f"ZumoPi V02 - {arena} - IDs {ids[0]}-{ids[-1]} - ArUco positioning stickers "
                 f"({STICKER_DICT_NAME}). Print at 100 % / actual size. "
                 f"Check: black square = {MARKER_MM:.0f} mm.", fill=0, font=f_small)
-        for k, mid in enumerate(STICKER_IDS[start:start + cols * rows]):
+        for k, mid in enumerate(ids[start:start + cols * rows]):
             c, r = k % cols, k // cols
             sx, sy = x0 + c * px(STICKER_MM), y0 + r * px(STICKER_MM)
             # cut line (light grey, shared between neighbours)
@@ -79,7 +84,7 @@ def make_stickers():
             cx = sx + px(STICKER_MM / 2)
             dr.polygon([(cx - px(2), sy + px(6)), (cx + px(2), sy + px(6)), (cx, sy + px(3))], fill=150)
         pages.append(page)
-    out = os.path.join(HERE, "aruco_stickers_4x4_50.pdf")
+    out = os.path.join(HERE, filename)
     pages[0].save(out, save_all=True, append_images=pages[1:], resolution=DPI)
     return out, len(pages)
 
@@ -141,7 +146,8 @@ def make_map():
 
 
 if __name__ == "__main__":
-    s, n = make_stickers()
-    print(f"{s}  ({n} A4 pages, {len(STICKER_IDS)} stickers)")
+    for arena, ids, filename in STICKER_SETS:
+        s, n = make_stickers(arena, ids, filename)
+        print(f"{s}  ({n} A4 pages, {len(ids)} stickers, {arena})")
     print(make_charuco())
     print(make_map())

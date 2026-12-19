@@ -6,7 +6,8 @@ Printable ArUco wall stickers, an A3 camera-calibration board, and a tool that b
 
 | File | What it is |
 |---|---|
-| `aruco_stickers_4x4_50.pdf` | 24 stickers (IDs 0–23), 4 per A4 page; 100 × 100 mm, 80 mm black marker |
+| `aruco_stickers_4x4_50.pdf` | Small arena: 24 stickers (IDs 0–23), 4 per A4 page; 100 × 100 mm, 80 mm black marker |
+| `aruco_stickers_4x4_50_ids24-47.pdf` | Large arena: 24 stickers (IDs 24–47), same size |
 | `charuco_A3_10x7.pdf` | A3 ChArUco board, 10 × 7 squares of 38 mm (`DICT_5X5_100`) |
 | `make_markers.py` | Regenerates both PDFs and the empty `markers_map.json` |
 | `reconstruct_map.py` | Phone photos → `markers_map.json` + `markers_map.png` (top view) |
@@ -23,7 +24,7 @@ Python on the PC: `pip install -r requirements.txt`
 
 ## 2. Put up the stickers
 - 6 per wall, facing into the table, all upright (the small triangle on top), ideally all at the same height.
-- Put IDs 0–5 on one wall. That wall becomes `x = 0` and its stickers face +x. Going counter-clockwise seen from above, the next wall is `y = 0`.
+- Put the arena's first 6 IDs (0–5 small, 24–29 large) on one wall. That wall becomes `x = 0` and its stickers face +x. Going counter-clockwise seen from above, the next wall is `y = 0`.
 - Tape-measure the inner size (wall 0 to the opposite wall = x, wall 1 to its opposite = y), the wall height, and the sticker centre height above the table.
 
 ## 3. Take the photos (one phone, main 1× lens, no zoom, no portrait mode; iPhone: Camera > Formats > *Most Compatible*)
