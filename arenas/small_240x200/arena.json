@@ -1,14 +1,25 @@
 {
-  "_help": "Fill in the nulls in mm. See arenas/README.md. Nominal size: inner_x ~ 2400, inner_y ~ 2000 (swap if the 0-5 stickers go on the other wall).",
+  "_help": "Tape measurements in mm, read by reconstruct_map.py --measurements. Replace the placeholders: outer size, wall_thickness_mm and sticker_inset_mm are estimates until measured. inner_x/y_mm (optional) override outer - 2 x wall. Layout: the 0-4 stickers go on a 200 cm side, so x runs along the 240 cm sides. x = from the wall with the first 5 IDs to the opposite wall; going counter-clockwise seen from above, the next wall is y = 0. gaps_mm: rough tape estimates for checking the reconstruction (corner piece edge -> first sticker centre, between centres, last centre -> corner piece edge).",
   "name": "small_240x200",
+  "outer_x_mm": 2400,
+  "outer_y_mm": 2000,
+  "wall_thickness_mm": 20,
+  "sticker_inset_mm": 20,
   "inner_x_mm": null,
   "inner_y_mm": null,
   "wall_height_mm": null,
   "sticker_center_height_mm": null,
+  "corner_piece_leg_mm": null,
   "walls": [
-    {"wall": "x=0", "ids": [0, 1, 2, 3, 4, 5], "gaps_mm": [null, null, null, null, null, null, null]},
-    {"wall": "y=0", "ids": [6, 7, 8, 9, 10, 11], "gaps_mm": [null, null, null, null, null, null, null]},
-    {"wall": "x=max", "ids": [12, 13, 14, 15, 16, 17], "gaps_mm": [null, null, null, null, null, null, null]},
-    {"wall": "y=max", "ids": [18, 19, 20, 21, 22, 23], "gaps_mm": [null, null, null, null, null, null, null]}
+    {"wall": "x=0", "ids": [0, 1, 2, 3, 4], "gaps_mm": [null, null, null, null, null, null]},
+    {"wall": "y=0", "ids": [6, 7, 8, 9, 10], "gaps_mm": [null, null, null, null, null, null]},
+    {"wall": "x=max", "ids": [12, 13, 14, 15, 16], "gaps_mm": [null, null, null, null, null, null]},
+    {"wall": "y=max", "ids": [18, 19, 20, 21, 22], "gaps_mm": [null, null, null, null, null, null]}
+  ],
+  "corners": [
+    {"corner": "(0,0)", "ids": [5]},
+    {"corner": "(max,0)", "ids": [11]},
+    {"corner": "(max,max)", "ids": [17]},
+    {"corner": "(0,max)", "ids": [23]}
   ]
 }

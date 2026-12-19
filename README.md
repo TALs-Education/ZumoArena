@@ -23,7 +23,7 @@ Python on the PC: `pip install -r requirements.txt`
 - Glue the board **flat** onto something rigid, such as foam board.
 
 ## 2. Put up the stickers
-- 6 per wall, facing into the table, all upright (the small triangle on top), ideally all at the same height.
+- On the foam + 3D-printed frame: 5 per wall and 1 on each 45° corner piece, facing into the table, all upright (the small triangle on top), ideally all at the same height. See `arenas/README.md` for the ID layout.
 - Put the arena's first 6 IDs (0–5 small, 24–29 large) on one wall. That wall becomes `x = 0` and its stickers face +x. Going counter-clockwise seen from above, the next wall is `y = 0`.
 - Tape-measure the inner size (wall 0 to the opposite wall = x, wall 1 to its opposite = y), the wall height, and the sticker centre height above the table.
 
@@ -38,12 +38,12 @@ Python on the PC: `pip install -r requirements.txt`
 
 ## 4. Run
 ```
-python reconstruct_map.py --calib calib --arena arena --inner-x-mm 1500 --inner-y-mm 1500 --wall-height-mm 150 --center-height-mm 100
+python reconstruct_map.py --calib arenas/calib --arena arenas/small_240x200/photos --measurements arenas/small_240x200/arena.json --out arenas/small_240x200/markers_map.json
 ```
 It prints, in order: the calibration quality (RMS under 1 px is good), the stickers found in each photo, the free reconstruction (how straight the walls came out), the photo-measured table size compared with your tape, and the final map. A warning about a scale difference over 1 % usually means the printed marker size is not the 80 mm given. The calibration is saved as `camera_calib.json`; later runs can use `--calib camera_calib.json`.
 
-## Accuracy (synthetic test, 45 photos)
-x–y about 2 mm mean / 6 mm worst, heading under 1°. Heights (z) are about ±10 mm, because stickers at one height can't fix a slight tilt of the table frame; that doesn't matter for driving on the table.
+## Accuracy (synthetic test: 240 × 200 arena, frame inset, corner stickers, 60 photos)
+x–y 0.7 mm mean / 1.7 mm worst from the photos alone (0.4 / 0.6 mm with the tape size), heading under 0.5°, photo-measured table size within 0.1 %. Heights (z) are about ±10 mm, because stickers at one height can't fix a slight tilt of the table frame; that doesn't matter for driving on the table. Real photos will be less precise than rendered ones.
 
 ## Notes
 - Put your photos in `calib/` and `arena/` next to the scripts. Both folders, `camera_calib.json` and `synthetic_test/` are kept out of git (see `.gitignore`).

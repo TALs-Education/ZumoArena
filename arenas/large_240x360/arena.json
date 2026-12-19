@@ -1,14 +1,25 @@
 {
-  "_help": "Fill in the nulls in mm. See arenas/README.md. Nominal size: inner_x ~ 3600, inner_y ~ 2400 (swap if the 24-29 stickers go on the other wall).",
+  "_help": "Tape measurements in mm, read by reconstruct_map.py --measurements. Replace the placeholders: outer size, wall_thickness_mm and sticker_inset_mm are estimates until measured. inner_x/y_mm (optional) override outer - 2 x wall. Layout: the 24-28 stickers go on a 240 cm side, so x runs along the 360 cm sides. x = from the wall with the first 5 IDs to the opposite wall; going counter-clockwise seen from above, the next wall is y = 0. gaps_mm: rough tape estimates for checking the reconstruction (corner piece edge -> first sticker centre, between centres, last centre -> corner piece edge).",
   "name": "large_240x360",
+  "outer_x_mm": 3600,
+  "outer_y_mm": 2400,
+  "wall_thickness_mm": 20,
+  "sticker_inset_mm": 20,
   "inner_x_mm": null,
   "inner_y_mm": null,
   "wall_height_mm": null,
   "sticker_center_height_mm": null,
+  "corner_piece_leg_mm": null,
   "walls": [
-    {"wall": "x=0", "ids": [24, 25, 26, 27, 28, 29], "gaps_mm": [null, null, null, null, null, null, null]},
-    {"wall": "y=0", "ids": [30, 31, 32, 33, 34, 35], "gaps_mm": [null, null, null, null, null, null, null]},
-    {"wall": "x=max", "ids": [36, 37, 38, 39, 40, 41], "gaps_mm": [null, null, null, null, null, null, null]},
-    {"wall": "y=max", "ids": [42, 43, 44, 45, 46, 47], "gaps_mm": [null, null, null, null, null, null, null]}
+    {"wall": "x=0", "ids": [24, 25, 26, 27, 28], "gaps_mm": [null, null, null, null, null, null]},
+    {"wall": "y=0", "ids": [30, 31, 32, 33, 34], "gaps_mm": [null, null, null, null, null, null]},
+    {"wall": "x=max", "ids": [36, 37, 38, 39, 40], "gaps_mm": [null, null, null, null, null, null]},
+    {"wall": "y=max", "ids": [42, 43, 44, 45, 46], "gaps_mm": [null, null, null, null, null, null]}
+  ],
+  "corners": [
+    {"corner": "(0,0)", "ids": [29]},
+    {"corner": "(max,0)", "ids": [35]},
+    {"corner": "(max,max)", "ids": [41]},
+    {"corner": "(0,max)", "ids": [47]}
   ]
 }

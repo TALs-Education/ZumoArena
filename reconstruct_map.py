@@ -7,30 +7,35 @@ from ordinary phone photos.
   3. Chain stickers that appear together in a photo, then refine every sticker
      and photo pose together (bundle adjustment, robust loss).
   4. Express the result in TABLE coordinates, using that the stickers stand
-     upright on four walls of a square table, facing inwards:
+     upright on a frame along four walls of a rectangular table, facing inwards,
+     plus optional stickers on 45 deg corner pieces:
         z  = up (from the stickers' "top" edges / walls being vertical)
-        x  = along the normal of the wall holding the lowest sticker ID
+        x  = along the normal of the wall holding the lowest wall-sticker ID
              (that wall is x = 0 and its stickers face +x)
         y  = 90 deg counter-clockwise from x (seen from above); the wall at
              y = 0 faces +y
-        origin = inner corner where the x = 0 and y = 0 walls meet
+        origin = inner corner of the TABLE walls where x = 0 and y = 0 meet
+             (the sticker faces are --sticker-inset-mm further in)
         heading_deg = direction the sticker faces (into the arena):
-             0 on the x=0 wall, 90 on y=0, 180 on x=L, 270 on y=L
+             0 on the x=0 wall, 90 on y=0, 180 on x=max, 270 on y=max,
+             45 / 135 / 225 / 315 on the corner pieces
 
 Usage (PC, Python 3 + opencv-contrib-python >= 4.7, scipy, matplotlib):
-    python reconstruct_map.py --calib calib_photos --arena arena_photos
+    python reconstruct_map.py --calib calib_photos --arena arena_photos --measurements arena.json
     python reconstruct_map.py --calib camera_calib.json --arena arena_photos   (reuse a calibration)
 
 Options: --marker-mm 80 --square-mm 38 --board-marker-mm 28   (MEASURED printed sizes)
-         --inner-x-mm LX --inner-y-mm LY  (tape: wall 0 to wall 2, wall 1 to wall 3)
+         --measurements arena.json  (tape values below, read from the file)
+         --outer-x-mm --outer-y-mm --wall-thickness-mm (default 20)  or  --inner-x-mm --inner-y-mm
+         --sticker-inset-mm (inner wall face to sticker face, default 20 = 1 cm frame + 1 cm foam)
          --wall-height-mm H  --center-height-mm Z (sticker centre above the table)
          --origin-wall-id ID  --max-side 2000  --out markers_map.json
 
-Model: after a free bundle adjustment the stickers are refined with the arena
-model (flat vertical walls, square corners, stickers on the walls) plus one
-global 'corner bias' (ArUco corners are found slightly inside the black square).
-Synthetic test (test_synthetic.py): x-y error ~2 mm mean / 6 mm max, heading
-< 1 deg; heights are weaker (~10 mm) because all stickers sit at one height.
+Model: photos are added a few at a time with a bundle adjustment after each batch
+(keeps the chaining drift small in a big arena). The arena model then refines the
+stickers (flat vertical sticker faces, square corners; corner-piece stickers face
+exactly diagonally) plus one global 'corner bias' (ArUco corners are found
+slightly inside the black square). Check with test_synthetic.py.
 
 Photos: JPEG/PNG from ONE phone camera (main 1x lens, no zoom, no portrait
 mode); iPhone: Settings > Camera > Formats > "Most Compatible" (no HEIC).
@@ -46,7 +51,6 @@ from collections import Counter, defaultdict
 import cv2
 import numpy as np
 from scipy.optimize import least_squares
-from scipy.sparse import lil_matrix
 
 STICKER_DICT = cv2.aruco.DICT_4X4_50
 BOARD_DICT = cv2.aruco.DICT_5X5_100
@@ -176,15 +180,31 @@ def reproj_err(T_cw, T_wm, u, K, obj):
 
 
 # ----------------------------------------------------------------- 3a. initialisation
-def initialise(obs, n_images, K, obj):
-    count = Counter(m for _, m, _ in obs)
-    ref = count.most_common(1)[0][0]
-    T_wm = {ref: np.eye(4)}                        # marker -> world
-    T_cw = {}                                      # world -> camera
+def tilt_deg(T):
+    """Angle between a sticker's 'up' edge and the world up. The world frame is the reference
+    sticker's frame, whose y axis is up; every sticker stands upright, so the true pose has a small
+    tilt while the wrong one of the two IPPE solutions is usually tilted a lot."""
+    return float(np.degrees(np.arccos(np.clip(T[1, 1], -1.0, 1.0))))
+
+
+def upright_first(cands, limit=20.0):
+    ok = [T for T in cands if tilt_deg(T) < limit]
+    return ok if ok else cands
+
+
+def initialise(obs, n_images, K, obj, ref=None, T_wm=None, T_cw=None, max_new=None):
+    """Greedy chaining: repeatedly pose the photo that sees the most already-placed stickers,
+    then place its new stickers. Continues from (T_wm, T_cw) if given; stops after max_new photos."""
+    if ref is None:
+        ref = Counter(m for _, m, _ in obs).most_common(1)[0][0]
+    T_wm = dict(T_wm) if T_wm else {ref: np.eye(4)}   # marker -> world
+    T_cw = dict(T_cw) if T_cw else {}                 # world -> camera
     by_img = defaultdict(list)
     for i, m, u in obs:
         by_img[i].append((m, u))
-    while True:
+    added = 0
+    while max_new is None or added < max_new:
+        added += 1
         cand = [(sum(m in T_wm for m, _ in by_img[i]), i) for i in by_img if i not in T_cw]
         cand = [c for c in cand if c[0] > 0]
         if not cand:
@@ -208,8 +228,7 @@ def initialise(obs, n_images, K, obj):
         T_cw[i] = best
         for m, u in by_img[i]:                     # place the new stickers seen in this photo
             if m not in T_wm:
-                sols = ippe(u, K, obj)
-                T_wm[m] = inv(best) @ sols[0]
+                T_wm[m] = upright_first([inv(best) @ T for T in ippe(u, K, obj)])[0]
     return ref, T_wm, T_cw
 
 
@@ -233,6 +252,7 @@ def refine_initialisation(obs, ref, T_wm, T_cw, K, obj, rounds=4):
             cands = [inv(T_cw[i]) @ T for i, _ in posed for T in sols[(i, m)]]
             if m in T_wm:
                 cands.append(T_wm[m])
+            cands = upright_first(cands)
             for T in cands:
                 e = np.median([reproj_err(T_cw[i], T, u, K, obj) for i, u in posed])
                 if e < best_e:
@@ -266,7 +286,7 @@ def inset(p, delta):
     return p + delta * v / np.maximum(np.linalg.norm(v, axis=2, keepdims=True), 1e-9)
 
 
-def bundle_adjust(obs, ref, T_wm, T_cw, K, obj, delta0=0.0):
+def bundle_adjust(obs, ref, T_wm, T_cw, K, obj, delta0=0.0, quiet=False):
     cams = sorted(T_cw)
     mks = sorted(m for m in T_wm if m != ref)
     ci = {c: k for k, c in enumerate(cams)}
@@ -290,14 +310,17 @@ def bundle_adjust(obs, ref, T_wm, T_cw, K, obj, delta0=0.0):
         p = np.stack([fx * Xc[..., 0] / z + cx, fy * Xc[..., 1] / z + cy], axis=-1)
         return (inset(p, x[-1]) - U).ravel()
 
-    A = lil_matrix((8 * len(use), len(x0)), dtype=int)
-    for k, (c, m) in enumerate(zip(O_c, O_m)):
-        A[8 * k:8 * k + 8, 6 * c:6 * c + 6] = 1
-        if m >= 0:
-            A[8 * k:8 * k + 8, 6 * nc + 6 * m:6 * nc + 6 * m + 6] = 1
-    A[:, -1] = 1
+    # dense exact trust-region steps: the problem is small (a few hundred parameters) and the
+    # inexact sparse (LSMR) steps stall on far-away, small stickers
     r0 = residuals(x0)
-    res = least_squares(residuals, x0, jac_sparsity=A, loss="huber", f_scale=1.5, x_scale="jac", method="trf", max_nfev=200)
+    if quiet:
+        res = least_squares(residuals, x0, loss="huber", f_scale=1.5, x_scale="jac", method="trf", tr_solver="exact", max_nfev=50)
+        x = res.x
+        T_cw = {c: T_from_rt(x[6 * k:6 * k + 3], x[6 * k + 3:6 * k + 6]) for c, k in ci.items()}
+        T_wm = {ref: np.eye(4), **{m: T_from_rt(x[6 * nc + 6 * k:6 * nc + 6 * k + 3], x[6 * nc + 6 * k + 3:6 * nc + 6 * k + 6])
+                                  for m, k in mi.items()}}
+        return T_wm, T_cw
+    res = least_squares(residuals, x0, loss="huber", f_scale=1.5, x_scale="jac", method="trf", tr_solver="exact", max_nfev=200)
     print(f"  bundle adjustment: {len(use)} sticker views, {nc} photos, {len(mks) + 1} stickers; "
           f"RMS {np.sqrt(np.mean(r0 ** 2)):.2f} -> {np.sqrt(np.mean(res.fun ** 2)):.2f} px, corner bias {res.x[-1]:+.2f} px")
     x = res.x
@@ -322,13 +345,23 @@ def table_frame(T_wm, origin_wall_id, center_height_mm):
     h1 = np.cross(up, [1, 0, 0] if abs(up[0]) < 0.9 else [0, 1, 0]); h1 /= np.linalg.norm(h1)
     h2 = np.cross(up, h1)
     th = np.arctan2(N @ h2, N @ h1)
-    phi = np.angle(np.mean(np.exp(4j * th))) / 4           # wall directions modulo 90 deg
-    k = np.round((th - phi) / (np.pi / 2)).astype(int) % 4
-    ow = origin_wall_id if origin_wall_id is not None else ids[0]
-    if ow not in ids:
-        sys.exit(f"--origin-wall-id {ow} was not found in the photos")
-    phi += (np.pi / 2) * k[ids.index(ow)]
-    k = (k - k[ids.index(ow)]) % 4                         # wall 0 = origin wall (faces +x)
+    # Stickers face one of 8 directions: 4 walls + 4 diagonal (45 deg) corner pieces.
+    phi = np.angle(np.mean(np.exp(8j * th))) / 8           # directions modulo 45 deg
+    k8 = np.round((th - phi) / (np.pi / 4)).astype(int) % 8
+    if np.sum(k8 % 2 == 1) > np.sum(k8 % 2 == 0):         # the bigger family is the walls
+        phi += np.pi / 4
+        k8 = (k8 - 1) % 8
+    on_wall = k8 % 2 == 0
+    phi += np.angle(np.mean(np.exp(4j * (th[on_wall] - phi)))) / 4   # refine from the wall stickers only
+    wall_ids = [m for m, w in zip(ids, on_wall) if w]
+    ow = origin_wall_id if origin_wall_id is not None else wall_ids[0]
+    if ow not in wall_ids:
+        sys.exit(f"--origin-wall-id {ow} was not found on a wall in the photos")
+    j0 = ids.index(ow)
+    phi += (np.pi / 4) * k8[j0]
+    k8 = (k8 - k8[j0]) % 8                                 # wall 0 = origin wall (faces +x)
+    # kind: 0-3 walls (x=0, y=0, x=max, y=max), 4-7 corners ((0,0), (max,0), (max,max), (0,max))
+    k = np.where(k8 % 2 == 0, k8 // 2, 4 + (k8 - 1) // 2)
     e1 = np.cos(phi) * h1 + np.sin(phi) * h2
     R = np.vstack([e1, np.cross(up, e1), up])               # rows: table axes in world coords
     Q = P @ R.T
@@ -342,7 +375,7 @@ def table_frame(T_wm, origin_wall_id, center_height_mm):
     for j, m in enumerate(ids):
         out[m] = {"x_mm": round(float(Q[j, 0]), 1), "y_mm": round(float(Q[j, 1]), 1), "z_mm": round(float(Q[j, 2]), 1),
                   "heading_deg": round(float(np.degrees(np.arctan2(Nt[j, 1], Nt[j, 0])) % 360), 1),
-                  "wall": int(k[j]), "mount": "wall"}
+                  "wall": int(k[j]), "mount": "wall" if k[j] < 4 else "corner"}
     G = np.eye(4)                                          # world -> table
     G[:3, :3] = R
     G[:3, 3] = -np.array([x0, y0, z0])
@@ -350,7 +383,14 @@ def table_frame(T_wm, origin_wall_id, center_height_mm):
 
 
 # ----------------------------------------------------------------- 5. arena-constrained refinement
-WALL_N = {0: np.array([1.0, 0, 0]), 1: np.array([0, 1.0, 0]), 2: np.array([-1.0, 0, 0]), 3: np.array([0, -1.0, 0])}
+_r = 1 / math.sqrt(2)
+# facing direction per kind: walls 0-3, then the 45 deg corner pieces 4-7
+WALL_N = {0: np.array([1.0, 0, 0]), 1: np.array([0, 1.0, 0]), 2: np.array([-1.0, 0, 0]), 3: np.array([0, -1.0, 0]),
+          4: np.array([_r, _r, 0]), 5: np.array([-_r, _r, 0]), 6: np.array([-_r, -_r, 0]), 7: np.array([_r, -_r, 0])}
+# reference point of each kind as multiples of (Lx, Ly): a point on the wall plane / the box corner
+BASE = {0: (0, 0), 1: (0, 0), 2: (1, 0), 3: (0, 1), 4: (0, 0), 5: (1, 0), 6: (1, 1), 7: (0, 1)}
+KIND_NAME = {0: "wall x=0", 1: "wall y=0", 2: "wall x=max", 3: "wall y=max",
+             4: "corner (0,0)", 5: "corner (max,0)", 6: "corner (max,max)", 7: "corner (0,max)"}
 
 
 def wall_rotation(w):
@@ -359,9 +399,10 @@ def wall_rotation(w):
 
 
 def constrained_ba(use, T_tm, T_ct, wall_of, K, obj, Lx, Ly, fix_size, delta0=0.0, sd_mm=3.0, tilt_deg=1.5):
-    """Refine with the arena model: walls are the planes x=0, y=0, x=Lx, y=Ly (vertical, square
-    corners). Each sticker: position along its wall + height (free), offset from the wall plane
-    (prior sd_mm), tilt off the wall (prior tilt_deg), roll about its normal (free).
+    """Refine with the arena model: the sticker faces on the walls lie in the planes x=0, y=0,
+    x=Lx, y=Ly (vertical, square corners). Each wall sticker: position along its wall + height
+    (free), offset from the plane (prior sd_mm), tilt (prior tilt_deg), roll about its normal (free).
+    Corner stickers face exactly diagonally (tilt prior) but their position is free.
     Lx, Ly fixed (tape measure) or free (scale from the printed marker size)."""
     cams = sorted(T_ct)
     mks = sorted(wall_of)
@@ -375,15 +416,17 @@ def constrained_ba(use, T_tm, T_ct, wall_of, K, obj, Lx, Ly, fix_size, delta0=0.
     Rw = np.array([wall_rotation(w) for w in Wk])
     nc, nm = len(cams), len(mks)
     fx, fy, cx, cy = K[0, 0], K[1, 1], K[0, 2], K[1, 2]
-    # initial marker parameters: s (along wall), z, d (off plane, +into arena), omega (3)
+    Nk = np.array([WALL_N[w][:2] for w in Wk])             # facing direction (x, y)
+    Tk = np.array([wall_rotation(w)[:2, 0] for w in Wk])   # along-wall direction (x, y)
+    Bk = np.array([BASE[w] for w in Wk], float)
+    wd = np.where(Wk < 4, 1.0 / sd_mm, 0.0)                # corner stickers: position free
+    # initial marker parameters: s (along), z, d (off plane, +into arena), omega (3)
     mp = []
-    for m in mks:
+    for j, m in enumerate(mks):
         w, p = wall_of[m], T_tm[m][:3, 3]
-        plane = {0: 0.0, 1: 0.0, 2: Lx, 3: Ly}[w]
-        d = (p[0] - plane) * WALL_N[w][0] + (p[1] - plane) * WALL_N[w][1]
-        s = p[1] if w in (0, 2) else p[0]
+        q = p[:2] - Bk[j] * [Lx, Ly]
         om = cv2.Rodrigues(wall_rotation(w).T @ T_tm[m][:3, :3])[0].ravel()
-        mp.append([s, p[2], d, *om])
+        mp.append([q @ Tk[j], p[2], q @ Nk[j], *om])
     x0 = np.concatenate([np.r_[rt_from_T(T_ct[c])] for c in cams] + [np.ravel(mp)] + ([] if fix_size else [[Lx, Ly]]) + [[delta0]])
     z_mean0 = np.mean([q[1] for q in mp])
     tilt = math.radians(tilt_deg)
@@ -393,9 +436,8 @@ def constrained_ba(use, T_tm, T_ct, wall_of, K, obj, Lx, Ly, fix_size, delta0=0.
         M = x[6 * nc:6 * nc + 6 * nm].reshape(-1, 6)
         lx, ly = (Lx, Ly) if fix_size else x[-3:-1]
         s, z, d = M[:, 0], M[:, 1], M[:, 2]
-        px_ = np.where(Wk == 0, d, np.where(Wk == 2, lx - d, s))
-        py_ = np.where(Wk == 1, d, np.where(Wk == 3, ly - d, s))
-        P = np.c_[px_, py_, z]
+        xy = Bk * np.array([lx, ly]) + s[:, None] * Tk + d[:, None] * Nk
+        P = np.c_[xy, z]
         R = Rw @ rodrigues_batch(M[:, 3:6])
         return C, M, P, R, lx, ly
 
@@ -406,24 +448,10 @@ def constrained_ba(use, T_tm, T_ct, wall_of, K, obj, Lx, Ly, fix_size, delta0=0.
         Xc = np.einsum("nij,nkj->nki", Rc[O_c], Xt) + tc[O_c][:, None, :]
         zc = np.maximum(Xc[..., 2], 1e-3)
         proj = np.stack([fx * Xc[..., 0] / zc + cx, fy * Xc[..., 1] / zc + cy], axis=-1)
-        prior = np.r_[M[:, 2] / sd_mm, M[:, 3] / tilt, M[:, 4] / tilt, [100 * (M[:, 1].mean() - z_mean0)]]
+        prior = np.r_[M[:, 2] * wd, M[:, 3] / tilt, M[:, 4] / tilt, [100 * (M[:, 1].mean() - z_mean0)]]
         return np.r_[(inset(proj, x[-1]) - U).ravel(), prior]
 
-    n_res = 8 * len(use) + 3 * nm + 1
-    A = lil_matrix((n_res, len(x0)), dtype=int)
-    for k, (c, m) in enumerate(zip(O_c, O_m)):
-        A[8 * k:8 * k + 8, 6 * c:6 * c + 6] = 1
-        A[8 * k:8 * k + 8, 6 * nc + 6 * m:6 * nc + 6 * m + 6] = 1
-        if not fix_size:
-            A[8 * k:8 * k + 8, -3:-1] = 1
-    A[:8 * len(use), -1] = 1
-    b = 8 * len(use)
-    for m in range(nm):
-        A[b + m, 6 * nc + 6 * m + 2] = 1
-        A[b + nm + m, 6 * nc + 6 * m + 3] = 1
-        A[b + 2 * nm + m, 6 * nc + 6 * m + 4] = 1
-    A[n_res - 1, 6 * nc + 1:6 * nc + 6 * nm:6] = 1
-    res = least_squares(residuals, x0, jac_sparsity=A, loss="huber", f_scale=1.5, x_scale="jac", method="trf", max_nfev=300)
+    res = least_squares(residuals, x0, loss="huber", f_scale=1.5, x_scale="jac", method="trf", tr_solver="exact", max_nfev=300)
     C, M, P, R, lx, ly = unpack(res.x)
     rep = res.fun[:8 * len(use)].reshape(-1, 4, 2)
     per_view = np.sqrt(np.mean(rep ** 2 * 2, axis=(1, 2)))
@@ -432,9 +460,10 @@ def constrained_ba(use, T_tm, T_ct, wall_of, K, obj, Lx, Ly, fix_size, delta0=0.
         n = R[j][:, 2]
         out[m] = {"x_mm": round(float(P[j, 0]), 1), "y_mm": round(float(P[j, 1]), 1), "z_mm": round(float(P[j, 2]), 1),
                   "heading_deg": round(float(np.degrees(np.arctan2(n[1], n[0])) % 360), 1),
-                  "wall": int(wall_of[m]), "mount": "wall",
-                  "off_wall_mm": round(float(M[j, 2]), 1),
+                  "wall": int(wall_of[m]), "mount": "wall" if wall_of[m] < 4 else "corner",
                   "roll_deg": round(float(np.degrees(M[j, 5])), 1)}
+        if wall_of[m] < 4:
+            out[m]["off_wall_mm"] = round(float(M[j, 2]), 1)
     rms = float(np.sqrt(np.mean(rep ** 2)))
     T_ct = {c: T_from_rt(C[k, :3], C[k, 3:]) for c, k in ci.items()}
     print(f"  arena model: corner bias {res.x[-1]:+.2f} px")
@@ -457,22 +486,31 @@ def wall_report(mmap):
         walls[w] = float(vals.mean())
         print(f"  wall {w} (faces {head[w]:3d} deg, {key[0]} = {vals.mean():7.1f} mm): ids {sorted(ms)}  "
               f"off-plane max {np.abs(vals - vals.mean()).max():.1f} mm, heading off max {np.abs(dh).max():.1f} deg")
+    for c in range(4, 8):
+        ms = sorted(m for m, v in mmap.items() if v["wall"] == c)
+        if ms:
+            print(f"  {KIND_NAME[c]}: ids {ms}")
     if 2 in walls and 3 in walls:
-        print(f"  inner table size: x {walls[2]:.0f} mm, y {walls[3]:.0f} mm")
+        print(f"  sticker-face box: x {walls[2]:.0f} mm, y {walls[3]:.0f} mm")
     return walls
 
 
-def plot(mmap, walls, path):
+def plot(mmap, walls, path, inset=0.0):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    fig, ax = plt.subplots(figsize=(7, 7))
-    Lx, Ly = walls.get(2), walls.get(3)
+    fig, ax = plt.subplots(figsize=(8, 8))
+    Lx, Ly = walls.get(2), walls.get(3)                    # inner table size
     if Lx and Ly:
-        ax.plot([0, Lx, Lx, 0, 0], [0, 0, Ly, Ly, 0], color="0.6", lw=2)
+        ax.plot([0, Lx, Lx, 0, 0], [0, 0, Ly, Ly, 0], color="0.4", lw=2, label="inner table wall")
+        if inset:
+            a, bx, by = inset, Lx - inset, Ly - inset
+            ax.plot([a, bx, bx, a, a], [a, a, by, by, a], color="0.6", lw=1, ls="--", label="sticker faces")
+        ax.legend(loc="center")
     for m, v in mmap.items():
         a = math.radians(v["heading_deg"])
-        ax.arrow(v["x_mm"], v["y_mm"], 60 * math.cos(a), 60 * math.sin(a), head_width=20, color="C0")
+        ax.arrow(v["x_mm"], v["y_mm"], 60 * math.cos(a), 60 * math.sin(a), head_width=20,
+                 color="C1" if v.get("mount") == "corner" else "C0")
         ax.text(v["x_mm"] + 90 * math.cos(a), v["y_mm"] + 90 * math.sin(a), str(m), ha="center", va="center", fontsize=9)
     ax.set_aspect("equal"); ax.grid(alpha=0.3)
     ax.set_xlabel("x (mm)"); ax.set_ylabel("y (mm)"); ax.set_title("Sticker map (top view, arrows = facing)")
@@ -489,13 +527,35 @@ def main():
     ap.add_argument("--square-mm", type=float, default=38.0, help="measured board square")
     ap.add_argument("--board-marker-mm", type=float, default=28.0)
     ap.add_argument("--center-height-mm", type=float, default=None, help="sticker centre height above the table")
-    ap.add_argument("--inner-x-mm", type=float, default=None, help="tape-measured inner size, wall 0 to wall 2")
-    ap.add_argument("--inner-y-mm", type=float, default=None, help="tape-measured inner size, wall 1 to wall 3")
+    ap.add_argument("--measurements", default=None,
+                    help="arena.json with the tape measurements (command-line options override it)")
+    ap.add_argument("--outer-x-mm", type=float, default=None, help="tape: outer table size along x")
+    ap.add_argument("--outer-y-mm", type=float, default=None, help="tape: outer table size along y")
+    ap.add_argument("--wall-thickness-mm", type=float, default=None, help="table wall thickness (default 20)")
+    ap.add_argument("--sticker-inset-mm", type=float, default=None,
+                    help="inner wall face to sticker face: frame + foam (default 20)")
+    ap.add_argument("--inner-x-mm", type=float, default=None, help="tape: inner size wall 0 to wall 2 (instead of outer)")
+    ap.add_argument("--inner-y-mm", type=float, default=None, help="tape: inner size wall 1 to wall 3 (instead of outer)")
     ap.add_argument("--wall-height-mm", type=float, default=None, help="tape-measured wall height (check only)")
     ap.add_argument("--origin-wall-id", type=int, default=None, help="a sticker on the x=0 wall (default: lowest ID)")
     ap.add_argument("--max-side", type=int, default=2000, help="downscale photos to this long side (px)")
     ap.add_argument("--out", default=os.path.join(here, "markers_map.json"))
     a = ap.parse_args()
+    if a.measurements:
+        meas = json.load(open(a.measurements, encoding="utf-8"))
+        for key, attr in [("outer_x_mm", "outer_x_mm"), ("outer_y_mm", "outer_y_mm"), ("inner_x_mm", "inner_x_mm"),
+                          ("inner_y_mm", "inner_y_mm"), ("wall_thickness_mm", "wall_thickness_mm"),
+                          ("sticker_inset_mm", "sticker_inset_mm"), ("wall_height_mm", "wall_height_mm"),
+                          ("sticker_center_height_mm", "center_height_mm")]:
+            if getattr(a, attr) is None and meas.get(key) is not None:
+                setattr(a, attr, float(meas[key]))
+    wall_t = 20.0 if a.wall_thickness_mm is None else a.wall_thickness_mm
+    ins = 20.0 if a.sticker_inset_mm is None else a.sticker_inset_mm
+    tape_x = a.inner_x_mm or (a.outer_x_mm - 2 * wall_t if a.outer_x_mm else None)
+    tape_y = a.inner_y_mm or (a.outer_y_mm - 2 * wall_t if a.outer_y_mm else None)
+    print(f"0. Arena: sticker faces {ins:.0f} mm in from the inner wall faces; "
+          + (f"tape inner size {tape_x:.0f} x {tape_y:.0f} mm" if tape_x and tape_y else "no tape size given")
+          + (f" (outer - 2 x {wall_t:.0f} mm wall)" if not a.inner_x_mm and a.outer_x_mm else ""))
 
     print("1. Camera calibration")
     if a.calib.lower().endswith(".json"):
@@ -519,7 +579,18 @@ def main():
         sys.exit("no stickers detected")
 
     print("3. Reconstruction")
-    ref, T_wm, T_cw = initialise(obs, len(images), K, obj)
+    # incremental: add a few photos, fix the pose ambiguity, bundle-adjust, repeat (keeps the
+    # chaining drift small around a big arena)
+    ref, T_wm, T_cw = None, None, None
+    while True:
+        n_before = len(T_cw or {})
+        ref, T_wm, T_cw = initialise(obs, len(images), K, obj, ref, T_wm, T_cw, max_new=6)
+        if len(T_cw) == n_before:
+            break
+        sub = [o for o in obs if o[0] in T_cw]
+        T_wm, T_cw = refine_initialisation(sub, ref, T_wm, T_cw, K, obj, rounds=2)
+        T_wm, T_cw = bundle_adjust(sub, ref, T_wm, T_cw, K, obj, quiet=True)
+    print(f"  incremental initialisation: {len(T_cw)} photos, {len(T_wm)} stickers placed")
     seen = sorted({m for _, m, _ in obs})
     lost = sorted(set(seen) - set(T_wm))
     if lost:
@@ -545,26 +616,31 @@ def main():
         T_tm = {m: G @ T_wm[m] for m in T_wm}
         T_ct = {c: T_cw[c] @ inv(G) for c in T_cw}
         out, lx, ly, rms, pv, use2, T_ct2, delta, T_tm2 = constrained_ba(use, T_tm, T_ct, wall_of, K, obj, walls[2], walls[3], False, delta)
-        print(f"  photo-only inner size: x {lx:.1f} mm, y {ly:.1f} mm  (reprojection RMS {rms:.2f} px)")
+        print(f"  photo-only inner size: x {lx + 2 * ins:.1f} mm, y {ly + 2 * ins:.1f} mm  "
+              f"(sticker faces {lx:.1f} x {ly:.1f} mm, reprojection RMS {rms:.2f} px)")
         mmap, walls, size_src = out, {2: lx, 3: ly}, "photos (arena model)"
-        if a.inner_x_mm and a.inner_y_mm:
-            rx, ry = a.inner_x_mm / lx, a.inner_y_mm / ly
-            print(f"  tape measure: x {a.inner_x_mm:.1f} mm, y {a.inner_y_mm:.1f} mm  ->  photo scale off by "
+        if tape_x and tape_y:
+            rx, ry = (tape_x - 2 * ins) / lx, (tape_y - 2 * ins) / ly
+            print(f"  tape measure: inner x {tape_x:.1f} mm, y {tape_y:.1f} mm  ->  photo scale off by "
                   f"{(rx - 1) * 100:+.2f} % / {(ry - 1) * 100:+.2f} %"
-                  + ("  [WARN] > 1 %: check --marker-mm (measure the printed square) and the tape measurement"
+                  + ("  [WARN] > 1 %: check --marker-mm (measure the printed square), the inset and the tape"
                      if max(abs(rx - 1), abs(ry - 1)) > 0.01 else ""))
             out, lx, ly, rms, pv, use2, _, delta, _ = constrained_ba(use2, T_tm2, T_ct2, wall_of, K, obj,
-                                                                a.inner_x_mm, a.inner_y_mm, True, delta)
+                                                                tape_x - 2 * ins, tape_y - 2 * ins, True, delta)
             print(f"  refined with the tape-measured size: reprojection RMS {rms:.2f} px")
             mmap, walls, size_src = out, {2: lx, 3: ly}, "tape measure"
-        elif a.inner_x_mm or a.inner_y_mm:
-            print("  [WARN] give both --inner-x-mm and --inner-y-mm to use the tape measurement")
+        elif tape_x or tape_y:
+            print("  [WARN] give both x and y sizes (outer or inner) to use the tape measurement")
         per = defaultdict(list)
         for (i, m, _), e in zip(use2, pv):
             per[m].append(e)
     else:
         print("  [WARN] stickers were not found on all four walls - arena model refinement skipped")
+    # sticker-face coordinates -> table coordinates (origin at the inner corner of the table walls)
+    walls = {w: v + 2 * ins for w, v in walls.items() if w in (2, 3)}
     for m in mmap:
+        mmap[m]["x_mm"] = round(mmap[m]["x_mm"] + ins, 1)
+        mmap[m]["y_mm"] = round(mmap[m]["y_mm"] + ins, 1)
         mmap[m]["views"] = len(per[m])
         mmap[m]["reproj_px"] = round(float(np.sqrt(np.mean(np.square(per[m])))), 2) if per[m] else None
     if a.wall_height_mm and a.center_height_mm is not None:
@@ -574,24 +650,27 @@ def main():
     for m, v in sorted(mmap.items()):
         flag = "  <- few views" if v["views"] < 3 else ""
         print(f"  ID {m:2d}: x {v['x_mm']:7.1f}  y {v['y_mm']:7.1f}  z {v['z_mm']:6.1f}  heading {v['heading_deg']:5.1f}  "
-              f"wall {v['wall']}  views {v['views']:2d}  err {v['reproj_px']} px{flag}")
+              f"{KIND_NAME[v['wall']]:16s}  views {v['views']:2d}  err {v['reproj_px']} px{flag}")
 
     data = {
-        "_help": "Sticker CENTRE positions in table coordinates (mm). Origin = inner corner of walls 0 and 1, "
-                 "x along wall 1, y along wall 0, z up (relative to the mean sticker height unless "
-                 "--center-height-mm was given). heading_deg = direction the sticker faces (into the arena). "
-                 "Made by reconstruct_map.py from phone photos.",
+        "_help": "Sticker CENTRE positions in table coordinates (mm). Origin = inner corner of the table walls "
+                 "0 and 1 (on the driving surface), x along wall 1, y along wall 0, z up (relative to the mean "
+                 "sticker height unless the centre height was given). heading_deg = direction the sticker faces "
+                 "(into the arena). wall: 0-3 = walls x=0, y=0, x=max, y=max; 4-7 = 45 deg corner pieces at "
+                 "(0,0), (max,0), (max,max), (0,max). Made by reconstruct_map.py from phone photos.",
         "dictionary": "DICT_4X4_50",
         "marker_size_mm": a.marker_mm,
         "arena": {"inner_x_mm": round(walls[2], 1) if 2 in walls else None,
                   "inner_y_mm": round(walls[3], 1) if 3 in walls else None,
                   "inner_size_from": size_src,
+                  "outer_x_mm": a.outer_x_mm, "outer_y_mm": a.outer_y_mm,
+                  "wall_thickness_mm": wall_t, "sticker_inset_mm": ins,
                   "wall_height_mm": a.wall_height_mm},
         "markers": {str(m): v for m, v in sorted(mmap.items())},
     }
     json.dump(data, open(a.out, "w"), indent=2)
     png = os.path.splitext(a.out)[0] + ".png"
-    plot(mmap, walls, png)
+    plot(mmap, walls, png, ins)
     print(f"\nWrote {a.out} and {png}")
 
 

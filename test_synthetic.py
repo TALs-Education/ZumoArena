@@ -2,9 +2,12 @@
 test_synthetic.py - check reconstruct_map.py on rendered "phone photos" of a
 known arena (no real photos needed).
 
-Renders: 20 ChArUco calibration photos + 45 arena photos of a 1500 x 1480 mm
-table with 6 stickers per wall (IDs 0-5 wall x=0, 6-11 wall y=0, 12-17 wall
-x=L, 18-23 wall y=L), centres ~100 mm high with small placement errors.
+Renders: 20 ChArUco calibration photos + 60 arena photos of the small arena:
+outer 2400 x 2000 mm, 20 mm walls (inner 2360 x 1960), stickers on a frame 20 mm
+in from the walls. 5 stickers per wall + 1 on each 45 deg corner piece:
+IDs 0-4 wall x=0, 5 corner (0,0), 6-10 wall y=0, 11 corner (max,0),
+12-16 wall x=max, 17 corner (max,max), 18-22 wall y=max, 23 corner (0,max).
+Centres ~100 mm high with small placement errors.
 Then runs reconstruct_map.py and compares with the ground truth.
 
 Run:  python test_synthetic.py
@@ -21,7 +24,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "synthetic_test")
 W, H, F = 2000, 1500, 1700.0
 K = np.array([[F, 0, W / 2], [0, F, H / 2], [0, 0, 1]])
-LX, LY, ZC = 1500.0, 1480.0, 100.0
+OUTER_X, OUTER_Y, WALL_T, INSET = 2400.0, 2000.0, 20.0, 20.0
+LX, LY = OUTER_X - 2 * WALL_T, OUTER_Y - 2 * WALL_T   # inner table size
+ZC, CHAMFER = 100.0, 150.0                           # sticker centre height; corner piece leg length
 PXMM = 4.0                                           # texture resolution
 rng = np.random.default_rng(7)
 CAMS = []                                            # ground-truth (R, t) world->camera per arena photo
@@ -70,27 +75,39 @@ def render_calibration(n=20):
 
 
 def arena_markers():
-    walls = [  # (normal, point at the wall start, along-wall direction, length)
-        (np.array([1.0, 0, 0]), np.array([0, 0, 0.0]), np.array([0, 1.0, 0]), LY),
-        (np.array([0, 1.0, 0]), np.array([0, 0, 0.0]), np.array([1.0, 0, 0]), LX),
-        (np.array([-1.0, 0, 0]), np.array([LX, 0, 0]), np.array([0, 1.0, 0]), LY),
-        (np.array([0, -1.0, 0]), np.array([0, LY, 0]), np.array([1.0, 0, 0]), LX),
+    a, bx, by = INSET, LX - INSET, LY - INSET          # sticker-face box
+    walls = [  # (normal, start point, along direction, length) of the sticker faces
+        (np.array([1.0, 0, 0]), np.array([a, a, 0.0]), np.array([0, 1.0, 0]), by - a),
+        (np.array([0, 1.0, 0]), np.array([a, a, 0.0]), np.array([1.0, 0, 0]), bx - a),
+        (np.array([-1.0, 0, 0]), np.array([bx, a, 0.0]), np.array([0, 1.0, 0]), by - a),
+        (np.array([0, -1.0, 0]), np.array([a, by, 0.0]), np.array([1.0, 0, 0]), bx - a),
+    ]
+    r = 1 / np.sqrt(2)
+    corners = [  # (normal, centre of the 45 deg piece face)
+        (np.array([r, r, 0]), np.array([a, a, 0.0]) + CHAMFER / 2 * np.array([1, 1, 0])),
+        (np.array([-r, r, 0]), np.array([bx, a, 0.0]) + CHAMFER / 2 * np.array([-1, 1, 0])),
+        (np.array([-r, -r, 0]), np.array([bx, by, 0.0]) + CHAMFER / 2 * np.array([-1, -1, 0])),
+        (np.array([r, -r, 0]), np.array([a, by, 0.0]) + CHAMFER / 2 * np.array([1, -1, 0])),
     ]
     gt = {}
-    for w, (n, p0, a, L) in enumerate(walls):
-        for i in range(6):
-            mid = 6 * w + i
-            p = p0 + a * (L * (i + 0.5) / 6 + rng.normal(0, 3)) + [0, 0, ZC + rng.normal(0, 3)]
-            tilt = cv2.Rodrigues(np.radians(rng.normal(0, 1.5, 3)))[0]
-            z = tilt @ n
-            y = tilt @ np.array([0, 0, 1.0])
-            x = np.cross(y, z); x /= np.linalg.norm(x); y = np.cross(z, x)
-            T = np.eye(4); T[:3, :3] = np.c_[x, y, z]; T[:3, 3] = p
-            gt[mid] = (T, w)
+
+    def place(mid, n, p, kind):
+        tilt = cv2.Rodrigues(np.radians(rng.normal(0, 1.5, 3)))[0]
+        z = tilt @ n
+        y = tilt @ np.array([0, 0, 1.0])
+        x = np.cross(y, z); x /= np.linalg.norm(x); y = np.cross(z, x)
+        T = np.eye(4); T[:3, :3] = np.c_[x, y, z]; T[:3, 3] = p + [0, 0, ZC + rng.normal(0, 3)]
+        gt[mid] = (T, kind)
+
+    for w, (n, p0, d, L) in enumerate(walls):
+        inner = L - 2 * CHAMFER                      # straight part between the corner pieces
+        for i in range(5):
+            place(6 * w + i, n, p0 + d * (CHAMFER + inner * (i + 0.5) / 5 + rng.normal(0, 3)), w)
+    for c, (n, p) in enumerate(corners):
+        place(6 * c + 5, n, p + rng.normal(0, 3, 3) * [1, 1, 0], 4 + c)
     return gt
 
-
-def render_arena(gt, n=45):
+def render_arena(gt, n=60):
     d = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
     texs = {}
     for mid in gt:
@@ -105,7 +122,7 @@ def render_arena(gt, n=45):
     k = 0
     CAMS.clear()
     while k < n:
-        cam = np.array([rng.uniform(250, LX - 250), rng.uniform(250, LY - 250), rng.uniform(250, 550)])
+        cam = np.array([rng.uniform(300, LX - 300), rng.uniform(300, LY - 300), rng.uniform(250, 550)])
         if k % 2 == 0:
             cx, cy = corners[rng.integers(4)]
             target = np.array([cx, cy, ZC])
@@ -148,7 +165,7 @@ def compare(path, gt, label):
         zerr.append(abs(v["z_mm"] - T[2, 3]))
         hd = np.degrees(np.arctan2(T[1, 2], T[0, 2])) % 360
         herr.append(abs((v["heading_deg"] - hd + 180) % 360 - 180))
-    print(f"  {label}: {len(errs)}/24 stickers, x-y error mean {np.mean(errs):.1f} mm / max {np.max(errs):.1f} mm, "
+    print(f"  {label}: {len(errs)}/{len(gt)} stickers, x-y error mean {np.mean(errs):.1f} mm / max {np.max(errs):.1f} mm, "
           f"z error max {np.max(zerr):.1f} mm, heading error max {np.max(herr):.1f} deg")
 
 
@@ -161,8 +178,9 @@ if __name__ == "__main__":
             "--center-height-mm", str(ZC)]
     out1 = os.path.join(OUT, "map_photos_only.json")
     out2 = os.path.join(OUT, "map_with_tape.json")
+    base += ["--sticker-inset-mm", str(INSET), "--wall-thickness-mm", str(WALL_T)]
     subprocess.run(base + ["--out", out1], check=True)
-    subprocess.run(base + ["--out", out2, "--inner-x-mm", str(LX), "--inner-y-mm", str(LY), "--wall-height-mm", "150"],
+    subprocess.run(base + ["--out", out2, "--outer-x-mm", str(OUTER_X), "--outer-y-mm", str(OUTER_Y), "--wall-height-mm", "150"],
                    check=True, stdout=subprocess.DEVNULL)
     print("\nRESULT vs ground truth")
     compare(out1, gt, "photos only      ")
