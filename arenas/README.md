@@ -29,6 +29,8 @@ Default layout per arena (24 stickers): **5 on each wall + 1 on each corner piec
 | large (24-47) | 24-28 | 29 | 30-34 | 35 | 36-40 | 41 | 42-46 | 47 |
 
 Going counter-clockwise seen from above: x=0 wall, corner, y=0 wall, corner, and so on.
+Along each wall the IDs run left to right when you face that wall from inside the arena
+(the same order as the CAD model in `cad/`).
 The script finds which stickers are on walls and which on corner pieces by itself, so
 another split also works, as long as each wall keeps several stickers.
 
