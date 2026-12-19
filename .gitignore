@@ -3,6 +3,10 @@ synthetic_test/
 __pycache__/
 # per-camera output of reconstruct_map.py
 camera_calib.json
-# your phone photos (large; keep them out of git)
-calib/
-arena/
+# phone photos (large; keep them out of git, keep the READMEs)
+calib/*
+arena/*
+arenas/calib/*
+arenas/*/photos/*
+!arenas/calib/README.md
+!arenas/*/photos/README.md
