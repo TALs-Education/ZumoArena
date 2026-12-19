@@ -1,0 +1,151 @@
+{
+  "_help": "Arena position of each sticker CENTRE. x, y in mm from the arena origin, heading_deg = direction the sticker's top edge points (0 = +x, 90 = +y). mount = 'wall' (vertical, facing the robot) or 'floor'. Fill in after placing the stickers.",
+  "dictionary": "DICT_4X4_50",
+  "marker_size_mm": 80.0,
+  "markers": {
+    "0": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "1": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "2": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "3": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "4": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "5": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "6": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "7": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "8": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "9": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "10": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "11": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "12": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "13": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "14": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "15": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "16": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "17": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "18": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "19": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "20": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "21": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "22": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    },
+    "23": {
+      "x_mm": null,
+      "y_mm": null,
+      "heading_deg": null,
+      "mount": "wall"
+    }
+  }
+}
