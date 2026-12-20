@@ -2,7 +2,8 @@
 reconstruct_map.py - build markers_map.json (sticker positions on the arena walls)
 from ordinary phone photos.
 
-  1. Calibrate the phone camera from photos of the A3 ChArUco board.
+  1. Calibrate the phone camera from photos of the A3 or A4 ChArUco board
+     (each photo is matched to its board by the marker IDs; boards may be mixed).
   2. Detect the ArUco stickers (DICT_4X4_50) in photos of the arena.
   3. Chain stickers that appear together in a photo, then refine every sticker
      and photo pose together (bundle adjustment, robust loss).
@@ -24,7 +25,8 @@ Usage (PC, Python 3 + opencv-contrib-python >= 4.7, scipy, matplotlib):
     python reconstruct_map.py --calib calib_photos --arena arena_photos --measurements arena.json
     python reconstruct_map.py --calib camera_calib.json --arena arena_photos   (reuse a calibration)
 
-Options: --marker-mm 80 --square-mm 38 --board-marker-mm 28   (MEASURED printed sizes)
+Options: --marker-mm 80 --square-mm 38 --board-marker-mm 28   (MEASURED printed sizes; A3 board)
+         --a4-square-mm 25 --a4-board-marker-mm 18             (A4 board)
          --measurements arena.json  (tape values below, read from the file)
          --outer-x-mm --outer-y-mm --wall-thickness-mm (default 20)  or  --inner-x-mm --inner-y-mm
          --sticker-inset-mm (inner wall face to sticker face, default 20 = 1 cm frame + 1 cm foam)
@@ -55,6 +57,8 @@ from scipy.optimize import least_squares
 STICKER_DICT = cv2.aruco.DICT_4X4_50
 BOARD_DICT = cv2.aruco.DICT_5X5_100
 BOARD_SQUARES = (10, 7)
+# calibration boards from make_markers.py: name -> (square mm, marker mm, first marker ID)
+BOARDS = {"A3": (38.0, 28.0, 0), "A4": (25.0, 18.0, 35)}
 EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff")
 
 
@@ -115,29 +119,43 @@ def load_images(path, max_side):
 
 
 # ----------------------------------------------------------------- 1. calibration
-def calibrate(images, square_mm, board_marker_mm):
-    board = cv2.aruco.CharucoBoard(BOARD_SQUARES, square_mm, board_marker_mm,
-                                   cv2.aruco.getPredefinedDictionary(BOARD_DICT))
-    det = cv2.aruco.CharucoDetector(board)
-    objs, imgs = [], []
+def calibrate(images, sizes):
+    """sizes: board name -> (square mm, marker mm) as MEASURED on the print.
+    Each photo is matched to the board whose markers it shows (A3: IDs 0-34, A4: 35-69)."""
+    dictionary = cv2.aruco.getPredefinedDictionary(BOARD_DICT)
+    n_markers = BOARD_SQUARES[0] * BOARD_SQUARES[1] // 2
+    boards = {}
+    for name, (sq, mk) in sizes.items():
+        ids = np.arange(BOARDS[name][2], BOARDS[name][2] + n_markers, dtype=np.int32)
+        b = cv2.aruco.CharucoBoard(BOARD_SQUARES, sq, mk, dictionary, ids)
+        boards[name] = (b, cv2.aruco.CharucoDetector(b))
+    objs, imgs, used = [], [], Counter()
     for name, img in images:
-        cc, cids, _, _ = det.detectBoard(img)
-        n = 0 if cids is None else len(cids)
+        best = (0, None, None, None)
+        for bname, (b, det) in boards.items():
+            cc, cids, _, _ = det.detectBoard(img)
+            n = 0 if cids is None else len(cids)
+            if n > best[0]:
+                best = (n, bname, cc, cids)
+        n, bname, cc, cids = best
         if n < 10:
             print(f"  [skip] {name}: {n} board corners")
             continue
-        op, ip = board.matchImagePoints(cc, cids)
+        op, ip = boards[bname][0].matchImagePoints(cc, cids)
         objs.append(op.astype(np.float32))
         imgs.append(ip.astype(np.float32))
+        used[bname] += 1
     if len(objs) < 6:
         sys.exit(f"only {len(objs)} usable calibration photos - need at least 6 (15-25 recommended)")
     h, w = images[0][1].shape
     rms, K, dist, _, _ = cv2.calibrateCamera(objs, imgs, (w, h), None, None)
-    print(f"  calibration: {len(objs)} photos, RMS reprojection error {rms:.2f} px "
+    which = ", ".join(f"{k} board: {v}" for k, v in sorted(used.items()))
+    print(f"  calibration: {len(objs)} photos ({which}), RMS reprojection error {rms:.2f} px "
           f"(fx {K[0, 0]:.0f}, fy {K[1, 1]:.0f}, cx {K[0, 2]:.0f}, cy {K[1, 2]:.0f}, image {w}x{h})")
     if rms > 1.5:
         print("  [WARN] RMS > 1.5 px: blurry photos, a bent board, or mixed lenses?")
-    return {"K": K.tolist(), "dist": dist.ravel().tolist(), "size": [w, h], "rms_px": rms, "photos": len(objs)}
+    return {"K": K.tolist(), "dist": dist.ravel().tolist(), "size": [w, h], "rms_px": rms, "photos": len(objs),
+            "boards": dict(used)}
 
 
 # ----------------------------------------------------------------- 2. detection
@@ -524,8 +542,10 @@ def main():
     ap.add_argument("--calib", required=True, help="folder of board photos, or a saved camera_calib.json")
     ap.add_argument("--arena", required=True, help="folder of sticker photos")
     ap.add_argument("--marker-mm", type=float, default=80.0, help="measured black square of a sticker")
-    ap.add_argument("--square-mm", type=float, default=38.0, help="measured board square")
-    ap.add_argument("--board-marker-mm", type=float, default=28.0)
+    ap.add_argument("--square-mm", type=float, default=None, help="measured A3 board square (default 38)")
+    ap.add_argument("--board-marker-mm", type=float, default=None, help="measured A3 board marker (default 28)")
+    ap.add_argument("--a4-square-mm", type=float, default=None, help="measured A4 board square (default 25)")
+    ap.add_argument("--a4-board-marker-mm", type=float, default=None, help="measured A4 board marker (default 18)")
     ap.add_argument("--center-height-mm", type=float, default=None, help="sticker centre height above the table")
     ap.add_argument("--measurements", default=None,
                     help="arena.json with the tape measurements (command-line options override it)")
@@ -562,7 +582,9 @@ def main():
         cal = json.load(open(a.calib))
         print(f"  loaded {a.calib} (RMS {cal['rms_px']:.2f} px, image {cal['size'][0]}x{cal['size'][1]})")
     else:
-        cal = calibrate(load_images(a.calib, a.max_side), a.square_mm, a.board_marker_mm)
+        sizes = {"A3": (a.square_mm or BOARDS["A3"][0], a.board_marker_mm or BOARDS["A3"][1]),
+                 "A4": (a.a4_square_mm or BOARDS["A4"][0], a.a4_board_marker_mm or BOARDS["A4"][1])}
+        cal = calibrate(load_images(a.calib, a.max_side), sizes)
         cal_path = os.path.join(os.path.dirname(a.out) or ".", "camera_calib.json")
         json.dump(cal, open(cal_path, "w"), indent=2)
         print(f"  saved {cal_path}")

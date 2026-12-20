@@ -2,14 +2,15 @@
 
 Arena design for positioning the ZumoPi V02.
 
-Printable ArUco wall stickers, an A3 camera-calibration board, and a tool that builds the sticker map from phone photos.
+Printable ArUco wall stickers, A3 and A4 camera-calibration boards, and a tool that builds the sticker map from phone photos.
 
 | File | What it is |
 |---|---|
 | `aruco_stickers_4x4_50.pdf` | Small arena: 24 stickers (IDs 0–23), 4 per A4 page; 100 × 100 mm, 80 mm black marker |
 | `aruco_stickers_4x4_50_ids24-47.pdf` | Large arena: 24 stickers (IDs 24–47), same size |
-| `charuco_A3_10x7.pdf` | A3 ChArUco board, 10 × 7 squares of 38 mm (`DICT_5X5_100`) |
-| `make_markers.py` | Regenerates both PDFs and the empty `markers_map.json` |
+| `charuco_A3_10x7.pdf` | A3 ChArUco board, 10 × 7 squares of 38 mm (`DICT_5X5_100`, IDs 0–34). Use this one if you can print A3. |
+| `charuco_A4_10x7.pdf` | A4 ChArUco board, 10 × 7 squares of 25 mm (`DICT_5X5_100`, IDs 35–69), for any office printer |
+| `make_markers.py` | Regenerates the PDFs and the empty `markers_map.json` |
 | `reconstruct_map.py` | Phone photos → `markers_map.json` + `markers_map.png` (top view) |
 | `test_synthetic.py` | Checks `reconstruct_map.py` on rendered photos of a known table |
 | `markers_map.json` | The map: ID → x, y, z (mm), heading (deg), wall |
@@ -19,7 +20,7 @@ Python on the PC: `pip install -r requirements.txt`
 
 ## 1. Print and measure
 - Print at **100 % / Actual size**, not "fit to page". Matte paper is better than glossy.
-- Measure one black sticker square (should be 80.0 mm) and one board square (38.0 mm). If they differ, give the measured values with `--marker-mm` / `--square-mm`.
+- Measure one black sticker square (should be 80.0 mm) and one board square (38.0 mm on A3, 25.0 mm on A4). If they differ, give the measured values with `--marker-mm`, and `--square-mm` (A3) or `--a4-square-mm` (A4).
 - Glue the board **flat** onto something rigid, such as foam board.
 
 ## 2. Put up the stickers
@@ -28,7 +29,7 @@ Python on the PC: `pip install -r requirements.txt`
 - Tape-measure the inner size (wall 0 to the opposite wall = x, wall 1 to its opposite = y), the wall height, and the sticker centre height above the table.
 
 ## 3. Take the photos (one phone, main 1× lens, no zoom, no portrait mode; iPhone: Camera > Formats > *Most Compatible*)
-**Calibration (`calib/`, 15–25 photos):** the whole board in each photo, from different angles (tilted up to ~45°), distances and positions in the frame, including the corners of the frame. Sharp photos, no glare.
+**Calibration (`calib/`, 15–25 photos):** A3 or A4 board; the script recognises which board is in each photo, so you can also mix them. The whole board in each photo, from different angles (tilted up to ~45°), distances and positions in the frame, including the corners of the frame. Sharp photos, no glare. With the smaller A4 board, hold the phone closer (about 30–50 cm) so the board fills a good part of the photo.
 
 **Table (`arena/`, 40–80 photos):** hold the phone over the table, about 25–50 cm above the floor of the table, and photograph the walls:
 - Every photo should show **at least 2 stickers**, and every sticker should appear in **3 or more** photos.
