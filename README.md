@@ -8,8 +8,8 @@ Printable ArUco wall stickers, A3 and A4 camera-calibration boards, and a tool t
 |---|---|
 | `aruco_stickers_4x4_50.pdf` | Small arena: 24 stickers (IDs 0–23), 4 per A4 page; 100 × 100 mm, 80 mm black marker |
 | `aruco_stickers_4x4_50_ids24-47.pdf` | Large arena: 24 stickers (IDs 24–47), same size |
-| `charuco_A3_10x7.pdf` | A3 ChArUco board, 10 × 7 squares of 38 mm (`DICT_5X5_100`, IDs 0–34). Use this one if you can print A3. |
-| `charuco_A4_10x7.pdf` | A4 ChArUco board, 10 × 7 squares of 25 mm (`DICT_5X5_100`, IDs 35–69), for any office printer |
+| `charuco_A3_10x7.pdf` | A3 ChArUco board, 10 × 7 squares of 38 mm (`DICT_5X5_100`, IDs 0–34): calibrates the **phone** for the arena map |
+| `charuco_A4_10x7.pdf` | A4 ChArUco board, 10 × 7 squares of 25 mm (`DICT_5X5_100`, IDs 35–69): calibrates the **robots' cameras**. Print one per student group. |
 | `make_markers.py` | Regenerates the PDFs and the empty `markers_map.json` |
 | `reconstruct_map.py` | Phone photos → `markers_map.json` + `markers_map.png` (top view) |
 | `test_synthetic.py` | Checks `reconstruct_map.py` on rendered photos of a known table |
@@ -29,7 +29,7 @@ Python on the PC: `pip install -r requirements.txt`
 - Tape-measure the inner size (wall 0 to the opposite wall = x, wall 1 to its opposite = y), the wall height, and the sticker centre height above the table.
 
 ## 3. Take the photos (one phone, main 1× lens, no zoom, no portrait mode; iPhone: Camera > Formats > *Most Compatible*)
-**Calibration (`calib/`, 15–25 photos):** A3 or A4 board; the script recognises which board is in each photo, so you can also mix them. The whole board in each photo, from different angles (tilted up to ~45°), distances and positions in the frame, including the corners of the frame. Sharp photos, no glare. With the smaller A4 board, hold the phone closer (about 30–50 cm) so the board fills a good part of the photo.
+**Calibration (`calib/`, 15–25 photos):** the A3 board. The whole board in each photo, from different angles (tilted up to ~45°), distances and positions in the frame, including the corners of the frame. Sharp photos, no glare.
 
 **Table (`arena/`, 40–80 photos):** hold the phone over the table, about 25–50 cm above the floor of the table, and photograph the walls:
 - Every photo should show **at least 2 stickers**, and every sticker should appear in **3 or more** photos.
@@ -45,6 +45,12 @@ It prints, in order: the calibration quality (RMS under 1 px is good), the stick
 
 ## Accuracy (synthetic test: 240 × 200 arena, frame inset, corner stickers, 60 photos)
 x–y 0.7 mm mean / 1.7 mm worst from the photos alone (0.4 / 0.6 mm with the tape size), heading under 0.5°, photo-measured table size within 0.1 %. Heights (z) are about ±10 mm, because stickers at one height can't fix a slight tilt of the table frame; that doesn't matter for driving on the table. Real photos will be less precise than rendered ones.
+
+## A4 board: robot camera calibration
+- Print one copy per student group at 100 %, glue it flat on a rigid board, and **measure one square on each copy** (25.0 mm when printed exactly). Write the measured size on the back; the calibration uses it.
+- All copies are identical (IDs 35–69), so only **one board may be in view** of a robot at a time.
+- Each robot's camera is calibrated separately: the calibration depends on the camera and on the image resolution used.
+- `reconstruct_map.py` also accepts A4 photos (`--a4-square-mm`), but the A3 board is the one meant for the phone.
 
 ## Notes
 - Put your photos in `calib/` and `arena/` next to the scripts. Both folders, `camera_calib.json` and `synthetic_test/` are kept out of git (see `.gitignore`).
